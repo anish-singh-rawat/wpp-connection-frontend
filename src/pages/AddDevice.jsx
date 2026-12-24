@@ -1,16 +1,18 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { CheckCircle, Smartphone, QrCode, Wifi, RefreshCw, AlertTriangle } from 'lucide-react';
-import { createDevice, getQRStatus, BASE_URL } from '../api';
+import { createDevice, getQRStatus, listCustomers, BASE_URL } from '../api';
+import { useAuth } from '../context/AuthContext';
 import { useRolePath } from '../hooks/useRolePath';
-import socket from '../socket';
+import socket, { connectSocket } from '../socket';
 import toast from 'react-hot-toast';
 
 const STEPS = ['Create', 'Scan QR', 'Connected'];
 
 function waitingLabel(status) {
   if (!status || status === 'launching') return 'Starting WhatsApp session…';
-  if (status.startsWith('loading')) return `Loading WhatsApp Web… (${status.match(/\d+/)?.[0] ?? ''}%)`;
+  if (typeof status === 'string' && status.startsWith('loading')) return `Loading WhatsApp Web… (${status.match(/\d+/)?.[0] ?? ''}%)`;
+  if (status === 'connecting') return 'Connecting to WhatsApp…';
   if (status === 'qr_pending') return 'Generating QR code…';
   if (status === 'qr_ready')   return 'QR code ready — loading…';
   if (status === 'retrying')   return 'Retrying…';
@@ -21,7 +23,9 @@ async function fetchQRAsDataUrl(token) {
   const jwt = localStorage.getItem('wpp_jwt') || '';
   const url = `${BASE_URL}/devices/${token}/qrcode/image${jwt ? `?token=${encodeURIComponent(jwt)}` : ''}`;
   const res = await fetch(url);
-  if (!res.ok) return null;
+  if (res.status !== 200) return null;
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.startsWith('image/')) return null;
   const blob = await res.blob();
   return new Promise((resolve) => {
     const reader = new FileReader();
@@ -33,6 +37,7 @@ async function fetchQRAsDataUrl(token) {
 export default function AddDevice() {
   const navigate  = useNavigate();
   const rolePath  = useRolePath();
+  const { isSuperAdmin } = useAuth();
   const { token: routeToken } = useParams();
   const location  = useLocation();
   const prefill = location.state?.device || null;
@@ -45,19 +50,54 @@ export default function AddDevice() {
   });
 
   const [label, setLabel]             = useState('');
+  const [customers, setCustomers]     = useState([]);
+  const [customersLoading, setCustomersLoading] = useState(false);
+  const [customerId, setCustomerId]   = useState('');
   const [device, setDevice]           = useState(prefill || null);
   const [qrSrc, setQrSrc]             = useState('');
   const [waitStatus, setWaitStatus]   = useState('launching');
   const [activeToken, setActiveToken] = useState(prefill?.token || routeToken || null);
 
   const stageRef      = useRef(stage);
+  const qrSrcRef      = useRef(qrSrc);
+  const deviceRef     = useRef(device);
   const qrWasShownRef = useRef(stage === 'qr');
+  const prevRouteTokenRef = useRef(routeToken);
 
   useEffect(() => { stageRef.current = stage; }, [stage]);
+  useEffect(() => { qrSrcRef.current = qrSrc; }, [qrSrc]);
+  useEffect(() => { deviceRef.current = device; }, [device]);
+
+  useEffect(() => {
+    const prev = prevRouteTokenRef.current;
+    prevRouteTokenRef.current = routeToken;
+    if (prev && !routeToken) {
+      qrWasShownRef.current = false;
+      qrSrcRef.current = '';
+      deviceRef.current = null;
+      setActiveToken(null);
+      setDevice(null);
+      setQrSrc('');
+      setWaitStatus('launching');
+      setStage('idle');
+    } else if (routeToken && routeToken !== prev) {
+      const nextDevice = location.state?.device || null;
+      qrSrcRef.current = '';
+      deviceRef.current = nextDevice;
+      setDevice(nextDevice);
+      setQrSrc('');
+      setActiveToken(routeToken);
+      setWaitStatus(nextDevice?.status || 'launching');
+      if (nextDevice?.status === 'connected') setStage('connected');
+      else if (nextDevice?.status === 'qr_ready') setStage('qr');
+      else setStage('waiting');
+    }
+  }, [routeToken, location.state]);
 
 
   const showQR = useCallback((qrDataUri) => {
     qrWasShownRef.current = true;
+    qrSrcRef.current = qrDataUri;
     setQrSrc(qrDataUri);
     setStage('qr');
   }, []);
@@ -69,7 +109,7 @@ export default function AddDevice() {
       const data = await getQRStatus(tok);
       if (data.status === 'connected' || data.isReady) {
         setStage('connected');
-        navigate(rolePath('/send'), { state: { device } });
+        navigate(rolePath('/send'), { state: { device: deviceRef.current } });
         return;
       }
       if ((data.hasQR || data.status === 'qr_ready') && (stageRef.current !== 'qr' || forceQRFetch)) {
@@ -81,21 +121,31 @@ export default function AddDevice() {
         setWaitStatus(data.status || 'launching');
       }
     } catch (_) {}
-  }, [showQR]);
+  }, [navigate, rolePath, showQR]);
 
 
   useEffect(() => {
     if (!activeToken) return;
 
-    socket.emit('join:device', activeToken);
+    connectSocket();
 
-    const needsQR = stageRef.current === 'qr' && !qrSrc;
-    syncStatus(activeToken, needsQR);
+    const joinAndSync = () => {
+      socket.emit('join:device', activeToken);
+      const needsQR = stageRef.current === 'qr' && !qrSrcRef.current;
+      syncStatus(activeToken, needsQR);
+    };
+
+    joinAndSync();
+
+    const pollTimer = setInterval(() => {
+      if (stageRef.current === 'waiting' || (stageRef.current === 'qr' && !qrSrcRef.current)) {
+        syncStatus(activeToken, stageRef.current === 'qr' && !qrSrcRef.current);
+      }
+    }, 800);
 
     const onDeviceQR = ({ token, qr }) => {
       if (token !== activeToken) return;
       if (stageRef.current === 'connected') return;
-      console.log('[Socket] device:qr | stage:', stageRef.current);
       showQR(qr);
     };
 
@@ -112,8 +162,16 @@ export default function AddDevice() {
 
       if (status === 'connected') {
         setStage('connected');
-        toast.success(`${device?.label || 'Device'} connected!`);
-        navigate(rolePath('/send'), { state: { device } });
+        toast.success(`${deviceRef.current?.label || 'Device'} connected!`);
+        navigate(rolePath('/send'), { state: { device: deviceRef.current } });
+        return;
+      }
+
+      if (status === 'qr_pending' && stageRef.current === 'scanning') {
+        qrWasShownRef.current = false;
+        qrSrcRef.current = '';
+        setQrSrc('');
+        setStage('waiting');
         return;
       }
 
@@ -122,12 +180,12 @@ export default function AddDevice() {
         return;
       }
 
-      if (status.startsWith('loading') && qrWasShownRef.current && stageRef.current === 'qr') {
+      if (typeof status === 'string' && status.startsWith('loading') && qrWasShownRef.current && stageRef.current === 'qr') {
         setStage('scanning');
         return;
       }
 
-      if (status === 'qr_ready' && stageRef.current !== 'qr') {
+      if (status === 'qr_ready' && stageRef.current === 'waiting') {
         fetchQRAsDataUrl(activeToken).then((dataUrl) => {
           if (dataUrl) showQR(dataUrl);
         });
@@ -138,46 +196,61 @@ export default function AddDevice() {
       if (token !== activeToken) return;
       if (stageRef.current === 'connected') return;
       setStage('connected');
-      toast.success(`${device?.label || 'Device'} connected!`);
-      navigate(rolePath('/send'), { state: { device } });
+      toast.success(`${deviceRef.current?.label || 'Device'} connected!`);
+      navigate(rolePath('/send'), { state: { device: deviceRef.current } });
     };
 
-    const onReconnect = () => {
-      socket.emit('join:device', activeToken);
-      syncStatus(activeToken, stageRef.current === 'qr' && !qrSrc);
-    };
-
+    socket.on('connect',          joinAndSync);
     socket.on('device:qr',        onDeviceQR);
     socket.on('device:status',    onDeviceStatus);
     socket.on('device:connected', onDeviceConnected);
-    socket.io.on('reconnect',     onReconnect);
+    socket.io.on('reconnect',     joinAndSync);
 
     return () => {
+      clearInterval(pollTimer);
       socket.emit('leave:device', activeToken);
+      socket.off('connect',          joinAndSync);
       socket.off('device:qr',        onDeviceQR);
       socket.off('device:status',    onDeviceStatus);
       socket.off('device:connected', onDeviceConnected);
-      socket.io.off('reconnect',     onReconnect);
+      socket.io.off('reconnect',     joinAndSync);
     };
-  }, [activeToken, qrSrc, showQR, syncStatus]);
+  }, [activeToken, navigate, rolePath, showQR, syncStatus]);
 
   useEffect(() => {
-    return () => {
-      socket.emit('leave:device', activeToken);
-    };
-  }, [activeToken]);
+    if (!isSuperAdmin) return;
+    setCustomersLoading(true);
+    listCustomers('status=active&limit=100')
+      .then((res) => setCustomers(res.data?.customers || []))
+      .catch((err) => toast.error(err.message))
+      .finally(() => setCustomersLoading(false));
+  }, [isSuperAdmin]);
 
   async function handleCreate(e) {
     e.preventDefault();
+    if (isSuperAdmin && !customerId) {
+      toast.error('Please select a customer.');
+      return;
+    }
     setStage('creating');
     try {
-      const data = await createDevice(label.trim());
-      const dev = data.device;
-      setDevice(dev);
-      window.history.replaceState({ device: dev }, '', rolePath(`/add-device/${dev.token}`));
-      setActiveToken(dev.token);
-      setWaitStatus('launching');
-      setStage('waiting');
+      const data = await createDevice(label.trim(), isSuperAdmin ? customerId : undefined);
+      const { qr, ...deviceMeta } = data.device;
+      setDevice(deviceMeta);
+      deviceRef.current = deviceMeta;
+      window.history.replaceState({ device: deviceMeta }, '', rolePath(`/add-device/${deviceMeta.token}`));
+      if (deviceMeta.status === 'connected' || deviceMeta.isReady) {
+        setStage('connected');
+        navigate(rolePath('/send'), { state: { device: deviceMeta } });
+        return;
+      }
+      if (qr) {
+        showQR(qr);
+      } else {
+        setWaitStatus(deviceMeta.status || 'launching');
+        setStage('waiting');
+      }
+      setActiveToken(deviceMeta.token);
     } catch (err) {
       toast.error(err.message);
       setStage('idle');
@@ -186,6 +259,10 @@ export default function AddDevice() {
 
   function retry() {
     qrWasShownRef.current = false;
+    qrSrcRef.current = '';
+    deviceRef.current = null;
+    setActiveToken(null);
+    setDevice(null);
     setQrSrc('');
     setWaitStatus('launching');
     setStage('idle');
@@ -218,6 +295,30 @@ export default function AddDevice() {
           </div>
           <div className="card-body">
             <form onSubmit={handleCreate}>
+              {isSuperAdmin && (
+                <div className="form-group">
+                  <label className="form-label">Customer</label>
+                  <select
+                    className="form-control"
+                    value={customerId}
+                    onChange={(e) => setCustomerId(e.target.value)}
+                    disabled={customersLoading}
+                    required
+                  >
+                    <option value="">
+                      {customersLoading ? 'Loading customers…' : 'Select a customer'}
+                    </option>
+                    {customers.map((c) => (
+                      <option key={c._id} value={c._id}>
+                        {c.name} ({c.email})
+                      </option>
+                    ))}
+                  </select>
+                  {!customersLoading && customers.length === 0 && (
+                    <div className="form-hint">No active customers found. Create a customer first.</div>
+                  )}
+                </div>
+              )}
               <div className="form-group">
                 <label className="form-label">
                   Device Label <span className="text-muted">(optional)</span>
@@ -230,7 +331,11 @@ export default function AddDevice() {
                 />
                 <div className="form-hint">A friendly name to identify this device.</div>
               </div>
-              <button className="btn btn-primary btn-lg w-full" type="submit">
+              <button
+                className="btn btn-primary btn-lg w-full"
+                type="submit"
+                disabled={isSuperAdmin && (customersLoading || !customerId)}
+              >
                 Create Device
               </button>
             </form>

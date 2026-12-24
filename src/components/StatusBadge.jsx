@@ -2,6 +2,7 @@ const STATUS_LABELS = {
   connected:    'Connected',
   qr_ready:     'Scan QR Code',
   qr_pending:   'Waiting for QR',
+  connecting:   'Connecting…',
   launching:    'Starting…',
   retrying:     'Reconnecting…',
   disconnected: 'Disconnected',

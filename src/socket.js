@@ -13,8 +13,21 @@ const socket = io(BASE_URL, {
   reconnectionAttempts: Infinity,
   reconnectionDelay: 1000,
   reconnectionDelayMax: 10000,
-  autoConnect: true,
+  autoConnect: Boolean(getJwt()),
 });
+
+export function connectSocket() {
+  if (!getJwt()) return;
+  if (!socket.connected) {
+    socket.connect();
+  }
+}
+
+export function disconnectSocket() {
+  if (socket.connected) {
+    socket.disconnect();
+  }
+}
 
 socket.on('connect', () => {
   console.info('[Socket] ✅ Connected — id:', socket.id, '| transport:', socket.io.engine.transport.name);

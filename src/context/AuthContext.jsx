@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { connectSocket, disconnectSocket } from '../socket';
 
 const AuthContext = createContext(null);
 
@@ -14,8 +15,13 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else       localStorage.removeItem(TOKEN_KEY);
+    if (token) {
+      localStorage.setItem(TOKEN_KEY, token);
+      connectSocket();
+    } else {
+      localStorage.removeItem(TOKEN_KEY);
+      disconnectSocket();
+    }
   }, [token]);
 
   useEffect(() => {
@@ -24,12 +30,16 @@ export function AuthProvider({ children }) {
   }, [user]);
 
   const login = useCallback((data) => {
-    setToken(data.token);
+    localStorage.setItem(TOKEN_KEY, data.token);
     localStorage.setItem(REFRESH_KEY, data.refreshToken || '');
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    setToken(data.token);
     setUser(data.user);
+    connectSocket();
   }, []);
 
   const logout = useCallback(() => {
+    disconnectSocket();
     setToken(null);
     setUser(null);
     localStorage.removeItem(TOKEN_KEY);

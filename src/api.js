@@ -1,3 +1,5 @@
+import { connectSocket } from './socket';
+
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8086';
 
 
@@ -85,6 +87,7 @@ async function tryRefreshToken() {
       if (data.data.refreshToken) {
         localStorage.setItem('wpp_refresh', data.data.refreshToken);
       }
+      connectSocket();
       return true;
     }
     return false;
@@ -104,7 +107,11 @@ export const logoutApi        = ()                 => request('POST', '/auth/log
 
 
 export const checkHealth = ()       => request('GET',    '/health');
-export const createDevice = (label) => request('POST',   '/devices',        { label });
+export const createDevice = (label, customerId) => {
+  const body = { label };
+  if (customerId) body.customerId = customerId;
+  return request('POST', '/devices', body);
+};
 export const listDevices  = ()      => request('GET',    '/devices');
 export const getDevice    = (token) => request('GET',    `/devices/${token}`);
 export const deleteDevice = (token) => request('DELETE', `/devices/${token}`);
