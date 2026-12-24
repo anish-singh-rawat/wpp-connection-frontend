@@ -163,7 +163,7 @@ export default function Dashboard() {
                     >
                       <ListOrdered size={13} /> Queue
                     </button>
-                    {d.status === 'qr_ready' && !isSuperAdmin && (
+                    {d.status === 'qr_ready' && (
                       <button
                         className="btn btn-secondary btn-sm"
                         onClick={() => navigate(rolePath(`/add-device/${d.token}`), { state: { device: d } })}
@@ -171,18 +171,16 @@ export default function Dashboard() {
                         Scan QR
                       </button>
                     )}
-                    {!isSuperAdmin && (
-                      <button
-                        className="btn btn-danger btn-sm"
-                        disabled={deleting === d.token}
-                        onClick={() => handleDelete(d.token, d.label)}
-                        style={{ marginLeft: 'auto' }}
-                      >
-                        {deleting === d.token
-                          ? <span className="spinner" style={{ width: 13, height: 13 }} />
-                          : <Trash2 size={13} />}
-                      </button>
-                    )}
+                    <button
+                      className="btn btn-danger btn-sm"
+                      disabled={deleting === d.token}
+                      onClick={() => handleDelete(d.token, d.label)}
+                      style={{ marginLeft: 'auto' }}
+                    >
+                      {deleting === d.token
+                        ? <span className="spinner" style={{ width: 13, height: 13 }} />
+                        : <Trash2 size={13} />}
+                    </button>
                   </div>
                 </div>
               ))}
