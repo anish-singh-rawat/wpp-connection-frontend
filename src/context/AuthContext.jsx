@@ -35,7 +35,7 @@ export function AuthProvider({ children }) {
     localStorage.setItem(USER_KEY, JSON.stringify(data.user));
     setToken(data.token);
     setUser(data.user);
-    connectSocket();
+    connectSocket(true);
   }, []);
 
   const logout = useCallback(() => {

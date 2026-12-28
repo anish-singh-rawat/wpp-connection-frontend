@@ -4,7 +4,7 @@ import { CheckCircle, Smartphone, QrCode, Wifi, RefreshCw, AlertTriangle } from 
 import { createDevice, getQRStatus, listCustomers, BASE_URL } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useRolePath } from '../hooks/useRolePath';
-import socket, { connectSocket } from '../socket';
+import socket, { subscribeDevice } from '../socket';
 import toast from 'react-hot-toast';
 
 const STEPS = ['Create', 'Scan QR', 'Connected'];
@@ -127,15 +127,32 @@ export default function AddDevice() {
   useEffect(() => {
     if (!activeToken) return;
 
-    connectSocket();
+    const unsubscribe = subscribeDevice(activeToken, (ack) => {
+      if (!ack?.ok) return;
+      if (ack.status === 'connected' || ack.isReady) {
+        if (stageRef.current !== 'connected') {
+          setStage('connected');
+          navigate(rolePath('/send'), { state: { device: deviceRef.current } });
+        }
+        return;
+      }
+      if (ack.hasQR && (stageRef.current !== 'qr' || !qrSrcRef.current)) {
+        fetchQRAsDataUrl(activeToken).then((dataUrl) => {
+          if (dataUrl) showQR(dataUrl);
+        });
+        return;
+      }
+      if (stageRef.current === 'waiting' && ack.status) {
+        setWaitStatus(ack.status);
+      }
+    });
 
-    const joinAndSync = () => {
-      socket.emit('join:device', activeToken);
-      const needsQR = stageRef.current === 'qr' && !qrSrcRef.current;
-      syncStatus(activeToken, needsQR);
+    const needsQR = stageRef.current === 'qr' && !qrSrcRef.current;
+    syncStatus(activeToken, needsQR);
+
+    const onConnect = () => {
+      syncStatus(activeToken, stageRef.current === 'qr' && !qrSrcRef.current);
     };
-
-    joinAndSync();
 
     const pollTimer = setInterval(() => {
       if (stageRef.current === 'waiting' || (stageRef.current === 'qr' && !qrSrcRef.current)) {
@@ -200,20 +217,18 @@ export default function AddDevice() {
       navigate(rolePath('/send'), { state: { device: deviceRef.current } });
     };
 
-    socket.on('connect',          joinAndSync);
+    socket.on('connect',          onConnect);
     socket.on('device:qr',        onDeviceQR);
     socket.on('device:status',    onDeviceStatus);
     socket.on('device:connected', onDeviceConnected);
-    socket.io.on('reconnect',     joinAndSync);
 
     return () => {
       clearInterval(pollTimer);
-      socket.emit('leave:device', activeToken);
-      socket.off('connect',          joinAndSync);
+      unsubscribe();
+      socket.off('connect',          onConnect);
       socket.off('device:qr',        onDeviceQR);
       socket.off('device:status',    onDeviceStatus);
       socket.off('device:connected', onDeviceConnected);
-      socket.io.off('reconnect',     joinAndSync);
     };
   }, [activeToken, navigate, rolePath, showQR, syncStatus]);
 

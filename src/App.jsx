@@ -15,6 +15,8 @@ import Profile      from './pages/Profile';
 import SubCustomers from './pages/SubCustomers';
 import ApiToken     from './pages/ApiToken';
 import Customers    from './pages/admin/Customers';
+import DeviceDetails from './pages/DeviceDetails';
+import GroupChat    from './pages/GroupChat';
 
 const PAGE_META = {
   '':              { title: 'Dashboard',     sub: 'Overview of your WhatsApp devices' },
@@ -31,8 +33,13 @@ const PAGE_META = {
 
 function getMeta(pathname) {
   const segments = pathname.replace(/^\//, '').split('/');
-  // segments[0] = root prefix (admin, dashboard, sub-customer), segments[1] = page key
   const key = segments.length > 1 ? segments[1] : '';
+  if (key === 'devices' && segments.length >= 4 && segments[3] === 'groups') {
+    return { title: 'Group Chat', sub: 'Read messages and reply in real time' };
+  }
+  if (key === 'devices') {
+    return { title: 'Device Details', sub: 'View WhatsApp groups and device details' };
+  }
   return PAGE_META[key] || PAGE_META[''];
 }
 
@@ -112,6 +119,8 @@ export default function App() {
           <Route path="api-tokens"        element={<ApiToken />} />
           <Route path="add-device"        element={<AddDevice />} />
           <Route path="add-device/:token" element={<AddDevice />} />
+          <Route path="devices/:token"    element={<DeviceDetails />} />
+          <Route path="devices/:token/groups/:groupId" element={<GroupChat />} />
           <Route path="send"              element={<SendMessage />} />
           <Route path="bulk"              element={<BulkSend />} />
           <Route path="queue"             element={<Queue />} />
@@ -129,6 +138,8 @@ export default function App() {
           <Route path="api-token"         element={<ApiToken />} />
           <Route path="add-device"        element={<AddDevice />} />
           <Route path="add-device/:token" element={<AddDevice />} />
+          <Route path="devices/:token"    element={<DeviceDetails />} />
+          <Route path="devices/:token/groups/:groupId" element={<GroupChat />} />
           <Route path="send"              element={<SendMessage />} />
           <Route path="bulk"              element={<BulkSend />} />
           <Route path="queue"             element={<Queue />} />
@@ -144,6 +155,8 @@ export default function App() {
           <Route index                    element={<Dashboard />} />
           <Route path="add-device"        element={<AddDevice />} />
           <Route path="add-device/:token" element={<AddDevice />} />
+          <Route path="devices/:token"    element={<DeviceDetails />} />
+          <Route path="devices/:token/groups/:groupId" element={<GroupChat />} />
           <Route path="send"              element={<SendMessage />} />
           <Route path="bulk"              element={<BulkSend />} />
           <Route path="queue"             element={<Queue />} />

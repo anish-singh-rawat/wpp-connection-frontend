@@ -1,11 +1,11 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Smartphone, CheckCircle, AlertCircle, Trash2, Send, ListOrdered, RefreshCw, PlusCircle } from 'lucide-react';
+import { Smartphone, CheckCircle, AlertCircle, Trash2, Send, ListOrdered, RefreshCw, PlusCircle, Users } from 'lucide-react';
 import { listDevices, deleteDevice } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useRolePath } from '../hooks/useRolePath';
 import StatusBadge from '../components/StatusBadge';
-import socket from '../socket';
+import socket, { connectSocket } from '../socket';
 import toast from 'react-hot-toast';
 
 export default function Dashboard() {
@@ -31,19 +31,23 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
+    connectSocket();
     load();
 
+    const onConnect       = () => load();
     const onDevicesUpdate = () => load();
     const onDeviceStatus  = ({ token, status, isReady }) =>
-      setDevices((prev) => prev.map((d) => (d.token === token ? { ...d, status, isReady } : d)));
+      setDevices((prev) => prev.map((d) => (d.token === token ? { ...d, status, isReady: Boolean(isReady) } : d)));
     const onDeviceConnected = ({ token }) =>
       setDevices((prev) => prev.map((d) => (d.token === token ? { ...d, status: 'connected', isReady: true } : d)));
 
+    socket.on('connect',          onConnect);
     socket.on('devices:update',   onDevicesUpdate);
     socket.on('device:status',    onDeviceStatus);
     socket.on('device:connected', onDeviceConnected);
 
     return () => {
+      socket.off('connect',          onConnect);
       socket.off('devices:update',   onDevicesUpdate);
       socket.off('device:status',    onDeviceStatus);
       socket.off('device:connected', onDeviceConnected);
@@ -129,7 +133,11 @@ export default function Dashboard() {
             <div className="devices-grid">
               {devices.map((d) => (
                 <div key={d.token} className="device-card">
-                  <div className="device-card-header">
+                  <div
+                    className="device-card-header"
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => navigate(rolePath(`/devices/${d.token}`))}
+                  >
                     <div className="device-avatar">{(d.label || 'D')[0].toUpperCase()}</div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div className="device-name">{d.label || 'Unnamed Device'}</div>
@@ -150,6 +158,12 @@ export default function Dashboard() {
                   </div>
 
                   <div className="device-card-footer">
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => navigate(rolePath(`/devices/${d.token}`))}
+                    >
+                      <Users size={13} /> Details
+                    </button>
                     <button
                       className="btn btn-primary btn-sm"
                       disabled={d.status !== 'connected'}

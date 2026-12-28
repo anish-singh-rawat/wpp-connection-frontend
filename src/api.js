@@ -87,7 +87,7 @@ async function tryRefreshToken() {
       if (data.data.refreshToken) {
         localStorage.setItem('wpp_refresh', data.data.refreshToken);
       }
-      connectSocket();
+      connectSocket(true);
       return true;
     }
     return false;
@@ -179,6 +179,27 @@ export const stopCampaign   = (token) =>
 
 export const getMessages = (token, limit = 50) =>
   request('GET', `/devices/${token}/messages?limit=${limit}`);
+
+export const listDeviceGroups = (token, refresh = false) =>
+  request('GET', `/devices/${token}/groups${refresh ? '?refresh=true' : ''}`);
+
+export const getGroupMessages = (token, groupId, limit = 100, before = '') => {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (before) params.set('before', before);
+  return request('GET', `/devices/${token}/groups/${encodeURIComponent(groupId)}/messages?${params.toString()}`);
+};
+
+export const sendGroupMessage = (token, groupId, message) =>
+  request('POST', `/devices/${token}/groups/${encodeURIComponent(groupId)}/send`, { message });
+
+export const getGroupMediaUrl = (token, groupId, messageId, download = false) => {
+  const jwt = getJwt();
+  const params = new URLSearchParams();
+  if (jwt) params.set('token', jwt);
+  if (download) params.set('download', '1');
+  const qs = params.toString();
+  return `${BASE_URL}/devices/${token}/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(messageId)}/media${qs ? `?${qs}` : ''}`;
+};
 
 
 export const listCustomers   = (params = '') => request('GET',    `/customers${params ? '?' + params : ''}`);
