@@ -3,7 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, PlusCircle, Send, Users, ListOrdered,
   MessageSquare, ShieldCheck, UserCircle, Key,
-  LogOut, UserCog,
+  LogOut, UserCog, Settings,
 } from 'lucide-react';
 import { checkHealth, logoutApi } from '../api';
 import { useAuth } from '../context/AuthContext';
@@ -23,6 +23,7 @@ const NAV_SUPER_ADMIN = [
   { label: 'Bulk Send',     icon: Users,           to: '/admin/bulk' },
   { label: 'Queue',         icon: ListOrdered,     to: '/admin/queue' },
   { section: 'Account' },
+  { label: 'Settings',      icon: Settings,        to: '/admin/settings' },
   { label: 'Profile',       icon: UserCircle,      to: '/admin/profile' },
 ];
 
@@ -38,6 +39,7 @@ const NAV_CUSTOMER = [
   { label: 'Sub Customers', icon: UserCog,         to: '/dashboard/sub-customers' },
   { label: 'API Token',     icon: Key,             to: '/dashboard/api-token' },
   { section: 'Account' },
+  { label: 'Settings',      icon: Settings,        to: '/dashboard/settings' },
   { label: 'Profile',       icon: UserCircle,      to: '/dashboard/profile' },
 ];
 

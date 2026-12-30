@@ -201,6 +201,12 @@ export const getGroupMediaUrl = (token, groupId, messageId, download = false) =>
   return `${BASE_URL}/devices/${token}/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(messageId)}/media${qs ? `?${qs}` : ''}`;
 };
 
+export const deleteGroupMedia = (token, groupId, messageId) =>
+  request('DELETE', `/devices/${token}/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(messageId)}/media`);
+
+export const getSettings = () => request('GET', '/settings');
+export const updateSettings = (data) => request('PUT', '/settings', data);
+
 
 export const listCustomers   = (params = '') => request('GET',    `/customers${params ? '?' + params : ''}`);
 export const getCustomer     = (id)          => request('GET',    `/customers/${id}`);

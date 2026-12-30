@@ -17,6 +17,7 @@ import ApiToken     from './pages/ApiToken';
 import Customers    from './pages/admin/Customers';
 import DeviceDetails from './pages/DeviceDetails';
 import GroupChat    from './pages/GroupChat';
+import Settings     from './pages/Settings';
 
 const PAGE_META = {
   '':              { title: 'Dashboard',     sub: 'Overview of your WhatsApp devices' },
@@ -28,6 +29,7 @@ const PAGE_META = {
   'api-token':     { title: 'API Token',     sub: 'Manage your external API access token' },
   'api-tokens':    { title: 'API Tokens',    sub: 'Manage all customer API tokens' },
   customers:       { title: 'Customers',     sub: 'Manage all customer accounts' },
+  settings:        { title: 'Settings',      sub: 'Configure Google Bucket image upload delay' },
   profile:         { title: 'Profile',       sub: 'Update your account information' },
 };
 
@@ -124,6 +126,7 @@ export default function App() {
           <Route path="send"              element={<SendMessage />} />
           <Route path="bulk"              element={<BulkSend />} />
           <Route path="queue"             element={<Queue />} />
+          <Route path="settings"          element={<Settings />} />
           <Route path="profile"           element={<Profile />} />
         </Route>
 
@@ -143,6 +146,7 @@ export default function App() {
           <Route path="send"              element={<SendMessage />} />
           <Route path="bulk"              element={<BulkSend />} />
           <Route path="queue"             element={<Queue />} />
+          <Route path="settings"          element={<Settings />} />
           <Route path="profile"           element={<Profile />} />
         </Route>
 

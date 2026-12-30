@@ -2,9 +2,10 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
   ArrowLeft, Send, RefreshCw, Users, Lock, MessageCircle, AlertCircle,
-  FileText, Download, ExternalLink, Mic, Volume2, X, Image as ImageIcon, Play, Video,
+  FileText, Download, ExternalLink, Mic, Volume2, X, Image as ImageIcon,
+  Play, Video, Trash2, Clock, Cloud,
 } from 'lucide-react';
-import { getGroupMessages, sendGroupMessage, getGroupMediaUrl } from '../api';
+import { getGroupMessages, sendGroupMessage, getGroupMediaUrl, deleteGroupMedia } from '../api';
 import { useRolePath } from '../hooks/useRolePath';
 import StatusBadge from '../components/StatusBadge';
 import socket, { subscribeDevice } from '../socket';
@@ -40,12 +41,41 @@ function formatDuration(seconds) {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-const PLACEHOLDER_BODIES = new Set(['[Image]', '[Sticker]', '[Video]', '[Audio]', '[Voice message]', '[Document]']);
+const PLACEHOLDER_BODIES = new Set([
+  '[Image]', '[Image deleted]', '[Deleted by sender]', '[Sticker]', '[Video]', '[Audio]', '[Voice message]', '[Document]',
+]);
 
-function MessageMedia({ msg, token, groupId, isReady, onPreview }) {
+function formatUploadSchedule(uploadAt) {
+  if (!uploadAt) return 'Scheduled for Google Bucket';
+  const target = new Date(uploadAt).getTime();
+  const diffMin = Math.ceil((target - Date.now()) / 60000);
+  const timeText = new Date(uploadAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (diffMin <= 0) return `Uploading soon (${timeText})`;
+  return `Scheduled for Google Bucket in ~${diffMin} min (${timeText})`;
+}
+
+function MessageMedia({ msg, token, groupId, isReady, deletingId, onPreview, onDelete }) {
   const [loaded, setLoaded] = useState(false);
 
-  if (!msg.hasMedia) return null;
+  const gcsStatus = msg.gcsUploadStatus || 'none';
+  if (gcsStatus === 'revoked') {
+    return (
+      <div className="chat-gcs-status revoked">
+        <AlertCircle size={13} />
+        <span>Image deleted by sender before upload</span>
+      </div>
+    );
+  }
+  if (gcsStatus === 'deleted') {
+    return (
+      <div className="chat-gcs-status deleted">
+        <Trash2 size={13} />
+        <span>Image deleted from Google Bucket &amp; database</span>
+      </div>
+    );
+  }
+
+  if (!msg.hasMedia && !msg.gcsUrl) return null;
 
   const mime = (msg.mediaMimeType || '').toLowerCase();
   const type = msg.type || '';
@@ -54,45 +84,119 @@ function MessageMedia({ msg, token, groupId, isReady, onPreview }) {
   const isVideo = type === 'video' || mime.startsWith('video/');
   const isPdf = type === 'pdf' || mime === 'application/pdf' || (msg.mediaFileName || '').toLowerCase().endsWith('.pdf');
 
-  const inlineUrl = getGroupMediaUrl(token, groupId, msg.messageId, false);
-  const downloadUrl = getGroupMediaUrl(token, groupId, msg.messageId, true);
+  const inlineUrl = msg.gcsUrl || getGroupMediaUrl(token, groupId, msg.messageId, false);
+  const downloadUrl = msg.gcsUrl || getGroupMediaUrl(token, groupId, msg.messageId, true);
   const metaParts = [];
   if (msg.mediaDuration > 0) metaParts.push(formatDuration(msg.mediaDuration));
   if (msg.mediaSize > 0) metaParts.push(formatFileSize(msg.mediaSize));
 
+  if (isImage && type === 'image' && gcsStatus === 'uploaded' && msg.gcsUrl) {
+    const isDeleting = deletingId === msg.messageId;
+    return (
+      <div className="chat-gcs-image-wrap">
+        <button
+          type="button"
+          className="chat-image-btn"
+          onClick={() =>
+            onPreview({
+              kind: 'image',
+              url: msg.gcsUrl,
+              downloadUrl: msg.gcsUrl,
+              name: msg.mediaFileName || 'Image',
+              canDelete: true,
+              messageId: msg.messageId,
+            })
+          }
+          title="Click to view full image"
+        >
+          <img src={msg.gcsUrl} alt={msg.mediaFileName || 'Image'} className="chat-media-image" />
+        </button>
+        <div className="chat-gcs-bar">
+          <span className="chat-gcs-badge">
+            <Cloud size={12} /> Google Bucket
+          </span>
+          <div className="flex items-center gap-1">
+            <a
+              href={msg.gcsUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-secondary btn-sm btn-icon"
+              title="Open image"
+            >
+              <ExternalLink size={13} />
+            </a>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm btn-icon"
+              disabled={isDeleting}
+              onClick={() => onDelete(msg.messageId)}
+              title="Delete from Google Bucket & Database"
+            >
+              {isDeleting ? (
+                <span className="spinner" style={{ width: 12, height: 12 }} />
+              ) : (
+                <Trash2 size={13} />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (isImage) {
     if (!loaded) {
       return (
-        <div className="chat-media-doc">
-          <div className="chat-doc-icon">
-            <ImageIcon size={20} />
-          </div>
-          <div className="chat-doc-info">
-            <div className="chat-doc-name">{type === 'sticker' ? 'Sticker' : (msg.mediaFileName || 'Image')}</div>
-            <div className="chat-doc-meta">
-              {(mime.split('/')[1] || 'IMAGE').toUpperCase()}
-              {metaParts.length > 0 ? ` • ${metaParts.join(' • ')}` : ''}
+        <div>
+          <div className="chat-media-doc">
+            <div className="chat-doc-icon">
+              <ImageIcon size={20} />
+            </div>
+            <div className="chat-doc-info">
+              <div className="chat-doc-name">{type === 'sticker' ? 'Sticker' : (msg.mediaFileName || 'Image')}</div>
+              <div className="chat-doc-meta">
+                {(mime.split('/')[1] || 'IMAGE').toUpperCase()}
+                {metaParts.length > 0 ? ` • ${metaParts.join(' • ')}` : ''}
+              </div>
+            </div>
+            <div className="chat-doc-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={!isReady}
+                onClick={() => setLoaded(true)}
+              >
+                View
+              </button>
+              <a
+                href={downloadUrl}
+                download={msg.mediaFileName || undefined}
+                className="btn btn-secondary btn-sm btn-icon"
+                title="Download"
+                onClick={(e) => { if (!isReady) e.preventDefault(); }}
+              >
+                <Download size={14} />
+              </a>
             </div>
           </div>
-          <div className="chat-doc-actions">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={!isReady}
-              onClick={() => setLoaded(true)}
-            >
-              View
-            </button>
-            <a
-              href={downloadUrl}
-              download={msg.mediaFileName || undefined}
-              className="btn btn-secondary btn-sm btn-icon"
-              title="Download"
-              onClick={(e) => { if (!isReady) e.preventDefault(); }}
-            >
-              <Download size={14} />
-            </a>
-          </div>
+          {gcsStatus === 'pending' && (
+            <div className="chat-gcs-status pending">
+              <Clock size={12} />
+              <span>{formatUploadSchedule(msg.gcsUploadAt)}</span>
+            </div>
+          )}
+          {gcsStatus === 'uploading' && (
+            <div className="chat-gcs-status uploading">
+              <span className="spinner" style={{ width: 12, height: 12 }} />
+              <span>Uploading to Google Bucket…</span>
+            </div>
+          )}
+          {gcsStatus === 'failed' && (
+            <div className="chat-gcs-status failed" title={msg.gcsError || 'Upload failed'}>
+              <AlertCircle size={12} />
+              <span>Bucket upload failed</span>
+            </div>
+          )}
         </div>
       );
     }
@@ -260,6 +364,7 @@ export default function GroupChat() {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [previewMedia, setPreviewMedia] = useState(null);
+  const [deletingMediaId, setDeletingMediaId] = useState(null);
 
   const bottomRef = useRef(null);
   const chatBodyRef = useRef(null);
@@ -289,7 +394,11 @@ export default function GroupChat() {
             if (!existing) {
               map.set(m.messageId, m);
               added = true;
-            } else if (!existing.mediaReady && m.mediaReady) {
+            } else if (
+              (!existing.mediaReady && m.mediaReady) ||
+              existing.gcsUploadStatus !== m.gcsUploadStatus ||
+              existing.gcsUrl !== m.gcsUrl
+            ) {
               map.set(m.messageId, { ...existing, ...m });
               added = true;
             }
@@ -374,16 +483,26 @@ export default function GroupChat() {
           m.messageId === media.messageId
             ? {
                 ...m,
-                hasMedia: true,
-                mediaReady: true,
-                mediaMimeType: media.mediaMimeType || m.mediaMimeType,
-                mediaFileName: media.mediaFileName || m.mediaFileName,
-                mediaSize: media.mediaSize || m.mediaSize,
-                mediaDuration: media.mediaDuration || m.mediaDuration,
+                ...(media.body !== undefined ? { body: media.body } : {}),
+                ...(media.hasMedia !== undefined ? { hasMedia: media.hasMedia } : {}),
+                ...(media.hasGcsFile !== undefined ? { hasGcsFile: media.hasGcsFile } : {}),
+                ...(media.mediaReady !== undefined ? { mediaReady: media.mediaReady } : {}),
+                ...(media.mediaMimeType ? { mediaMimeType: media.mediaMimeType } : {}),
+                ...(media.mediaFileName ? { mediaFileName: media.mediaFileName } : {}),
+                ...(media.mediaSize ? { mediaSize: media.mediaSize } : {}),
+                ...(media.mediaDuration ? { mediaDuration: media.mediaDuration } : {}),
+                ...(media.gcsUrl !== undefined ? { gcsUrl: media.gcsUrl } : {}),
+                ...(media.gcsUploadStatus !== undefined ? { gcsUploadStatus: media.gcsUploadStatus } : {}),
+                ...(media.gcsUploadAt !== undefined ? { gcsUploadAt: media.gcsUploadAt } : {}),
+                ...(media.gcsUploadedAt !== undefined ? { gcsUploadedAt: media.gcsUploadedAt } : {}),
+                ...(media.gcsError !== undefined ? { gcsError: media.gcsError } : {}),
               }
             : m
         )
       );
+      if (media.gcsUploadStatus === 'deleted' || media.gcsUploadStatus === 'revoked') {
+        setPreviewMedia((curr) => (curr?.messageId === media.messageId ? null : curr));
+      }
     };
 
     const onGroupsSynced = ({ token: t }) => {
@@ -443,6 +562,24 @@ export default function GroupChat() {
       toast.error(err.message);
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleDeleteMedia = async (messageId) => {
+    if (!confirm('Delete this image from both Google Bucket and database?')) return;
+    setDeletingMediaId(messageId);
+    try {
+      const res = await deleteGroupMedia(token, groupId, messageId);
+      const updated = res.data;
+      setMessages((prev) =>
+        prev.map((m) => (m.messageId === messageId ? { ...m, ...(updated || {}), gcsUrl: '', gcsUploadStatus: 'deleted', hasMedia: false, body: '[Image deleted]' } : m))
+      );
+      setPreviewMedia((curr) => (curr?.messageId === messageId ? null : curr));
+      toast.success('Image deleted from Google Bucket & database.');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setDeletingMediaId(null);
     }
   };
 
@@ -557,9 +694,12 @@ export default function GroupChat() {
                             token={token}
                             groupId={groupId}
                             isReady={Boolean(device?.isReady)}
+                            deletingId={deletingMediaId}
                             onPreview={setPreviewMedia}
+                            onDelete={handleDeleteMedia}
                           />
-                          {(!msg.hasMedia || (!PLACEHOLDER_BODIES.has(msg.body) && msg.body !== msg.mediaFileName)) && (
+                          {((!msg.hasMedia && !msg.gcsUrl && msg.gcsUploadStatus !== 'deleted' && msg.gcsUploadStatus !== 'revoked') ||
+                            (!PLACEHOLDER_BODIES.has(msg.body) && msg.body !== msg.mediaFileName)) && (
                             <div className="chat-text">{msg.body}</div>
                           )}
                           <div className="chat-time">{formatMessageTime(msg.timestamp)}</div>
@@ -607,6 +747,16 @@ export default function GroupChat() {
                 {previewMedia.name}
               </span>
               <div className="flex items-center gap-2">
+                {previewMedia.canDelete && previewMedia.messageId && (
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    disabled={deletingMediaId === previewMedia.messageId}
+                    onClick={() => handleDeleteMedia(previewMedia.messageId)}
+                  >
+                    <Trash2 size={14} /> Delete
+                  </button>
+                )}
                 <a
                   href={previewMedia.downloadUrl}
                   download={previewMedia.name}

@@ -1063,3 +1063,58 @@ tbody tr:hover td { background: rgba(0,0,0,.015); }
   border-radius: 6px;
   background: #fff;
 }
+
+.preset-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chat-gcs-image-wrap {
+  margin: 4px 0;
+}
+.chat-gcs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+.chat-gcs-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--green-dark);
+  background: rgba(37, 211, 102, .12);
+  padding: 3px 8px;
+  border-radius: 12px;
+}
+.chat-gcs-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 5px 9px;
+  border-radius: 8px;
+  margin-top: 4px;
+}
+.chat-gcs-status.pending {
+  background: rgba(245, 158, 11, .12);
+  color: #92400e;
+}
+.chat-gcs-status.uploading {
+  background: rgba(59, 130, 246, .12);
+  color: #1e40af;
+}
+.chat-gcs-status.failed {
+  background: rgba(239, 68, 68, .12);
+  color: #991b1b;
+}
+.chat-gcs-status.revoked,
+.chat-gcs-status.deleted {
+  background: rgba(107, 114, 128, .12);
+  color: #4b5563;
+  font-style: italic;
+}
